@@ -1,0 +1,21 @@
+name: Runtime checks
+on:
+  push:
+  pull_request:
+jobs:
+  protocol:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test runtime/protocol.test.mjs
+      - run: node --check runtime/agent.mjs && node --check runtime/docker && node --check runtime/health.mjs
+      - name: Validate Compose
+        run: |
+          cp .env.example .env
+          sed -i 's/^NOD_AUTH_TOKEN=$/NOD_AUTH_TOKEN=disposable-test-token-not-for-deployment-123456789/' .env
+          sed -i 's/^NOD_VAULT_KEY=$/NOD_VAULT_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=/' .env
+          sed -i 's/^NOD_POSTGRES_PASSWORD=$/NOD_POSTGRES_PASSWORD=disposable-test-password/' .env
+          docker compose --profile '*' config --quiet

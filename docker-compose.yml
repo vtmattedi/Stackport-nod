@@ -1,4 +1,4 @@
-# Stackport workloads; host admin installs the runtime broker separately.
+# Socket-free Nod runtime: sandbox-local supervisors, no host-admin broker.
 # Upstream: https://github.com/n8n-io/nod/tree/231e89bc4c25a66a2ee3df50100a6faa5acd1693
 
 services:
@@ -21,14 +21,18 @@ services:
       NOD_AUTH_TOKEN: ${NOD_AUTH_TOKEN:?Configure the project .env in Stackport}
       NOD_VAULT_KEY: ${NOD_VAULT_KEY:?Configure the project .env in Stackport}
       DATABASE_URL: ${DATABASE_URL:-postgresql://nod:${NOD_POSTGRES_PASSWORD:?Configure the project .env in Stackport}@postgres:5432/nod}
-      DOCKER_HOST: tcp://runtime:2375
-      WORKSPACE_CONTAINER: nod-workspace-${COMPOSE_PROJECT_NAME}
-      BROWSER_CONTAINER: nod-browser-${COMPOSE_PROJECT_NAME}
+      PATH: /opt/nod-runtime:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      WORKSPACE_CONTAINER: nod-workspace
+      BROWSER_CONTAINER: nod-browser
+    group_add: ['1003']
     expose:
       - '4310'
     volumes:
       - server-data:/var/lib/nod
       - workspace-data:/var/lib/nod/workspaces
+      - ./runtime:/opt/nod-runtime:ro
+      - workspace-exec:/run/nod-workspace-exec:ro
+      - browser-exec:/run/nod-browser-exec:ro
     tmpfs:
       - /tmp:uid=1000,gid=1000,mode=1777,size=256m
     read_only: true
@@ -36,14 +40,14 @@ services:
     security_opt: [no-new-privileges:true]
     pids_limit: 512
     mem_limit: ${NOD_SERVER_MEMORY:-2g}
-    networks: [backend, control, outbound]
+    networks: [backend, outbound]
     depends_on:
       postgres:
         condition: service_healthy
       browser:
         condition: service_healthy
       workspace:
-        condition: service_started
+        condition: service_healthy
     healthcheck:
       test: ['CMD', 'node', '/app/healthcheck.mjs']
       interval: 15s
@@ -72,11 +76,13 @@ services:
       context: https://github.com/n8n-io/nod.git#231e89bc4c25a66a2ee3df50100a6faa5acd1693
       dockerfile: Dockerfile.browser
     image: ${COMPOSE_PROJECT_NAME}-nod-browser:231e89bc4c25
-    container_name: nod-browser-${COMPOSE_PROJECT_NAME}
     hostname: nod-browser
+    user: root
+    command: ['node', '/opt/nod-runtime/agent.mjs', 'browser']
     restart: unless-stopped
     init: true
     cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, KILL]
     security_opt: [no-new-privileges:true]
     read_only: true
     pids_limit: 1024
@@ -84,18 +90,14 @@ services:
     shm_size: 512m
     volumes:
       - browser-data:/data
+      - ./runtime:/opt/nod-runtime:ro
+      - browser-exec:/run/nod-exec
     tmpfs:
       - /tmp:size=512m
       - /home/node:uid=1000,gid=1000,mode=700,size=256m
     networks: [browser]
     healthcheck:
-      test:
-        [
-          'CMD',
-          'node',
-          '-e',
-          'const s=require("node:net").connect("/data/control.sock");s.on("connect",()=>{s.end();process.exit(0)});s.on("error",()=>process.exit(1))',
-        ]
+      test: ['CMD', 'node', '/opt/nod-runtime/health.mjs', 'browser']
       interval: 5s
       timeout: 3s
       retries: 30
@@ -105,22 +107,30 @@ services:
       context: https://github.com/n8n-io/nod.git#231e89bc4c25a66a2ee3df50100a6faa5acd1693
       dockerfile: Dockerfile.workspace
     image: ${COMPOSE_PROJECT_NAME}-nod-workspace:231e89bc4c25
-    container_name: nod-workspace-${COMPOSE_PROJECT_NAME}
     restart: unless-stopped
     init: true
     cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, KILL]
     security_opt: [no-new-privileges:true]
     pids_limit: 512
     mem_limit: ${NOD_WORKSPACE_MEMORY:-2g}
     volumes:
       - workspace-data:/workspace
       - workspace-tools:/home/node
+      - ./runtime:/opt/nod-runtime:ro
+      - workspace-exec:/run/nod-exec
     network_mode: service:workspace-network
     depends_on:
       workspace-network:
         condition: service_healthy
         restart: true
-    command: ['sleep', 'infinity']
+    user: root
+    command: ['node', '/opt/nod-runtime/agent.mjs', 'workspace']
+    healthcheck:
+      test: ['CMD', 'node', '/opt/nod-runtime/health.mjs']
+      interval: 5s
+      timeout: 3s
+      retries: 30
 
   workspace-network:
     image: ${COMPOSE_PROJECT_NAME}-nod-workspace:231e89bc4c25
@@ -148,8 +158,6 @@ services:
 networks:
   backend:
     internal: true
-  control:
-    internal: true
   outbound:
   browser:
   workspace:
@@ -160,3 +168,5 @@ volumes:
   workspace-data:
   workspace-tools:
   browser-data:
+  workspace-exec:
+  browser-exec:

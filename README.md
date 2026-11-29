@@ -1,42 +1,28 @@
 # Stackport-nod
 
-Experimental deployment wrapper for [Nod](https://github.com/n8n-io/nod), pinned to upstream commit [231e89bc4c25](https://github.com/n8n-io/nod/tree/231e89bc4c25a66a2ee3df50100a6faa5acd1693). No fork of the application source; the three application images are built from pinned remote Git contexts. The managed Compose preserves upstream data volumes, health checks, resource limits and workspace network isolation.
+Experimental [Nod](https://github.com/n8n-io/nod) wrapper pinned to [231e89bc4c25](https://github.com/n8n-io/nod/tree/231e89bc4c25a66a2ee3df50100a6faa5acd1693). Deploy the root Compose file with Stackport. No SSH, host Docker socket, nested engine, privileged container, or external broker is needed by this design.
 
-## Important security boundary
+## Runtime adapter (experimental)
 
-Stackport prohibits mounting the host Docker socket. Nod requires its restricted Docker exec/inspect proxy to operate browser and workspace containers. The managed Compose deliberately contains **no Docker socket, privileged container, host ports, or Caddy**. A separate, explicitly installed host-admin broker runs upstream's pinned proxy on the private project control network only. Its Docker socket access is effectively host administrator access if the broker is compromised; this is not a security boundary against hostile workloads. Do not run this on a sensitive shared production VPS without assessing that risk. Prefer an isolated test VPS. No change to Stackport's validator is required or proposed.
+Nod's pinned runtime invokes `docker exec -i --user ...` for workspace commands and browser bridges. A small CLI shim in `runtime/docker` implements only those exact invocations, routes them through Unix sockets on two project-local named volumes, and streams stdin/stdout/stderr and exit status. It does not expose a Docker HTTP API, create containers, or speak to the host engine. Unknown flags, targets, users and browser commands are rejected. The original Docker binary is not used by the pinned providers; PATH selects the shim.
 
-This is a bootstrap, not a validated production integration. The broker is outside Stackport lifecycle management; the first deployment may report unhealthy until the broker is installed. Do not expose the runtime, database, browser or workspace, or share the control network.
+The two sandbox-local supervisors run as root with only CHOWN, SETUID, SETGID and KILL capabilities, launch actual workloads under the original unprivileged identities (node UID/GID 1000 or connected CLI UID 20000–59999 / GID 1002), and keep the upstream workspace egress firewall. Socket directories are root-owned, mode 0750 and group 1003; only the server has supplementary group 1003. The browser worker is launched as node, and the browser filesystem remains read-only except its original mounts and socket volume. No TCP runtime listener or shared runtime network. The root supervisors are a new attack surface and are **not** audited. Do not use for untrusted production data until isolation, cancellation, process cleanup and browser smoke tests pass.
 
-## Deploy
+## Deploy or upgrade in Stackport
 
-1. Create a GitHub-backed project in Stackport: repository `vtmattedi/Stackport-nod`, branch `main`, Compose `docker-compose.yml`. Use the normal single deployment, not multi-branch mode (Nod uses explicit container names).
-2. Add root `.env` using Stackport's env manager. Set `NOD_PUBLIC_URL` to your intended HTTPS origin (e.g. `https://nod.mattediworks.com`); generate distinct secret values on a trusted terminal:
-   - `NOD_AUTH_TOKEN`: `openssl rand -hex 32`
-   - `NOD_VAULT_KEY`: `openssl rand -base64 32`
-   - `NOD_POSTGRES_PASSWORD`: `openssl rand -hex 32`
-   - Optional values are in `.env.example`. Do not set `COMPOSE_PROJECT_NAME`; Stackport controls it. Never commit real secrets or rotate the vault key without a migration plan.
-3. Deploy. The build may take substantial CPU, RAM and disk space; upstream recommends starting with 2 CPU cores, 8 GB RAM, and 50 GB storage. Do not enable automatic deploy until the first smoke test succeeds.
-4. On the VPS, identify the actual Compose project name (not the display name) with `docker ps -a --filter label=com.docker.compose.service=workspace --format '{{.Names}} {{.Label "com.docker.compose.project"}}'`. From a trusted checkout of this wrapper on the host, run `sudo sh scripts/install-runtime.sh <actual-compose-project-name>` after the control network, browser and workspace containers exist. If initial deployment is unhealthy, inspect logs; restart/redeploy through Stackport after attaching the broker if necessary.
-5. Add an HTTPS domain route in Stackport to `server:4310`; ensure DNS points to the VPS and SSL is issued. Keep public ingress off until the broker and application are healthy. Use upstream authentication token to sign in. The upstream container health check calls authenticated `/api/health`, so leave the unauthenticated Stackport HTTP health monitor disabled initially.
-6. Smoke test: login, configure a model, run a harmless workspace command (e.g. `pwd`), open a harmless browser page, and verify restart/persistence. Check container health and logs in Stackport; on host check `docker logs nod-runtime-<project>`. Inspect networking and ensure broker port 2375 is not published.
+- Repository: `vtmattedi/Stackport-nod`, branch `main`, Compose `docker-compose.yml`.
+- Root `.env`: preserve the existing values when upgrading. For a new install, set `NOD_PUBLIC_URL` to your HTTPS origin (e.g. `https://nod.mattediworks.com`); generate distinct `NOD_AUTH_TOKEN` and `NOD_POSTGRES_PASSWORD` with `openssl rand -hex 32`, and `NOD_VAULT_KEY` with `openssl rand -base64 32`. Never commit these values. See `.env.example`.
+- Pull and deploy the new revision. Use Stackport HTTPS routing to `server:4310`. Leave the unauthenticated HTTP health monitor disabled (upstream container health check uses an authenticated endpoint).
+- Do not enable automatic deploy until smoke testing passes. Upstream recommends 2 CPU cores, 8 GB RAM, 50 GB disk.
+- Check that all services become healthy. If server still restarts, retrieve server logs: the old 502 was never diagnosed, and may be unrelated to the runtime.
+- Smoke test login, model setup, a harmless workspace command, browser navigation, connected CLI isolation, cancellation, and restart/persistence. Verify child processes run without effective capabilities and cannot access either runtime socket or the host/private network. Check stdout/stderr/exit status and large output. Inspect logs for supervisor errors. If a previous experimental host broker was installed, it needs independent admin cleanup; it is not used by this revision.
 
-## Lifecycle and data
+## Data
 
-The broker is not part of the managed project. Before deleting/recreating the project or its control network, explicitly remove the matching broker with `sudo docker rm -f nod-runtime-<project>`. Reinstall after the new network and targets exist. A normal project restart that preserves the control network should retain connectivity; verify it. A broker upgrade requires review of the upstream pin, proxy checksum and Compose changes. Never expose Docker TCP directly or disable the Stackport policy.
-
-Back up the five named volumes (`server-data`, `postgres-data`, `workspace-data`, `workspace-tools`, `browser-data`), including a consistent PostgreSQL dump/snapshot and the root env secrets, particularly `NOD_VAULT_KEY`. Stackport deployment rollback is not database rollback.
+Existing five volumes remain unchanged: server-data, postgres-data, workspace-data, workspace-tools, browser-data. The new workspace-exec and browser-exec volumes contain transient Unix sockets; supervisors recreate them on startup. Keep original vault key and PostgreSQL password. Back up the durable volumes plus a consistent database snapshot/dump and secrets. Deployment rollback is not database rollback.
 
 ## Validation
 
-Before production, on a Docker-enabled test machine, create a disposable local `.env` using the example and non-production secrets, then run:
+Run `node --test runtime/protocol.test.mjs` for protocol tests. On a Docker-enabled test machine, with disposable secrets in root .env, run `docker compose --profile '*' config --quiet`, build and deploy, then run the smoke tests above. The wrapper is an experimental implementation against a pinned upstream contract; a successful parser test does not establish container isolation or production readiness.
 
-```sh
-docker compose --profile '*' config --quiet
-docker compose build
-sh -n scripts/install-runtime.sh
-```
-
-Test Stackport's actual resolved Compose validator and the full deployment; neither the build nor the live smoke test has been run in preparing this scaffold.
-
-Upstream application code and Compose configuration: Apache-2.0, n8n-io/nod. See [upstream license](https://github.com/n8n-io/nod/blob/231e89bc4c25a66a2ee3df50100a6faa5acd1693/LICENSE).
+Upstream application and Compose configuration: Apache-2.0, n8n-io/nod. See [upstream license](https://github.com/n8n-io/nod/blob/231e89bc4c25a66a2ee3df50100a6faa5acd1693/LICENSE).
