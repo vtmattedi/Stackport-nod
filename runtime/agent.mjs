@@ -51,7 +51,7 @@ const server=net.createServer({allowHalfOpen:true},socket=>{
     killTimer.unref();
   };
   socket.on('error',()=>socket.destroy());
-  socket.on('close',()=>{active--;terminate()});
+  socket.on('close',()=>{active--;terminate();child?.stdout.resume();child?.stderr.resume()});
   socket.setTimeout(10000,()=>socket.destroy());
   function start(chunk){
     const newline=chunk.indexOf(10);

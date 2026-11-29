@@ -78,7 +78,7 @@ services:
     image: ${COMPOSE_PROJECT_NAME}-nod-browser:231e89bc4c25
     hostname: nod-browser
     user: root
-    command: ['node', '/opt/nod-runtime/agent.mjs', 'browser']
+    command: ['/usr/local/bin/node', '/opt/nod-runtime/agent.mjs', 'browser']
     restart: unless-stopped
     init: true
     cap_drop: [ALL]
@@ -97,7 +97,7 @@ services:
       - /home/node:uid=1000,gid=1000,mode=700,size=256m
     networks: [browser]
     healthcheck:
-      test: ['CMD', 'node', '/opt/nod-runtime/health.mjs', 'browser']
+      test: ['CMD', '/usr/local/bin/node', '/opt/nod-runtime/health.mjs', 'browser']
       interval: 5s
       timeout: 3s
       retries: 30
@@ -110,7 +110,7 @@ services:
     restart: unless-stopped
     init: true
     cap_drop: [ALL]
-    cap_add: [CHOWN, SETUID, SETGID, KILL]
+    cap_add: [CHOWN, SETUID, SETGID, KILL, DAC_OVERRIDE]
     security_opt: [no-new-privileges:true]
     pids_limit: 512
     mem_limit: ${NOD_WORKSPACE_MEMORY:-2g}
@@ -125,9 +125,9 @@ services:
         condition: service_healthy
         restart: true
     user: root
-    command: ['node', '/opt/nod-runtime/agent.mjs', 'workspace']
+    command: ['/usr/local/bin/node', '/opt/nod-runtime/agent.mjs', 'workspace']
     healthcheck:
-      test: ['CMD', 'node', '/opt/nod-runtime/health.mjs']
+      test: ['CMD', '/usr/local/bin/node', '/opt/nod-runtime/health.mjs']
       interval: 5s
       timeout: 3s
       retries: 30
