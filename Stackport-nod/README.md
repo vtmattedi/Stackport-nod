@@ -10,7 +10,7 @@ The two sandbox-local supervisors run as root with only CHOWN, SETUID, SETGID an
 
 ## Deploy or upgrade in Stackport
 
-- Repository: Stackport-agents (formerly Stackport-nod), branch `main`, Compose `nod.compose.yml`.
+- Repository: Stackport-selfhosted-agents (formerly Stackport-nod), branch `main`, Compose `nod.compose.yml`.
 - Root `.env`: preserve the existing values when upgrading. For a new install, set `NOD_PUBLIC_URL` to your HTTPS origin (e.g. `https://nod.mattediworks.com`); generate distinct `NOD_AUTH_TOKEN` and `NOD_POSTGRES_PASSWORD` with `openssl rand -hex 32`, and `NOD_VAULT_KEY` with `openssl rand -base64 32`. Never commit these values. See this directory's `.env.example`.
 - For an existing deployment, retain the same Stackport project and Compose project name, select `nod.compose.yml` after pulling, and deploy the new revision. Use Stackport HTTPS routing to `server:4310`. Leave the unauthenticated HTTP health monitor disabled (upstream container health check uses an authenticated endpoint).
 - Do not enable automatic deploy until smoke testing passes. Upstream recommends 2 CPU cores, 8 GB RAM, 50 GB disk.
