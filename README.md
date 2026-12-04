@@ -1,4 +1,4 @@
-# Stackport-agents
+# Stackport-selfhosted-agents
 
 Independent self-hosted agent deployments for [Stackport](https://github.com/vtmattedi/Stackport). Each top-level Compose file is a separate deployment, not a combined stack.
 
