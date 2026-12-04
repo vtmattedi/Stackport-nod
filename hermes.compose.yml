@@ -1,0 +1,18 @@
+# Official Hermes Agent image; Stackport terminates HTTPS.
+services:
+  hermes:
+    image: ${HERMES_IMAGE:-nousresearch/hermes-agent:stable}
+    command: ["gateway", "run"]
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      HERMES_DASHBOARD: "1"
+      HERMES_DASHBOARD_HOST: "0.0.0.0"
+      HERMES_DASHBOARD_PORT: "9119"
+    expose:
+      - "9119"
+    volumes:
+      - hermes-data:/opt/data
+
+volumes:
+  hermes-data:

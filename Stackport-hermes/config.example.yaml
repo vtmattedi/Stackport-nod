@@ -1,0 +1,6 @@
+# Merge into /opt/data/config.yaml; do not overwrite existing settings.
+dashboard:
+  public_url: "https://hermes.example.com"
+  # Replace with the actual Stackport nginx IP or dedicated proxy CIDR.
+  trusted_proxies:
+    - "192.0.2.10"

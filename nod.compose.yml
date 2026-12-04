@@ -30,7 +30,7 @@ services:
     volumes:
       - server-data:/var/lib/nod
       - workspace-data:/var/lib/nod/workspaces
-      - ./runtime:/opt/nod-runtime:ro
+      - ./Stackport-nod/runtime:/opt/nod-runtime:ro
       - workspace-exec:/run/nod-workspace-exec:ro
       - browser-exec:/run/nod-browser-exec:ro
     tmpfs:
@@ -90,7 +90,7 @@ services:
     shm_size: 512m
     volumes:
       - browser-data:/data
-      - ./runtime:/opt/nod-runtime:ro
+      - ./Stackport-nod/runtime:/opt/nod-runtime:ro
       - browser-exec:/run/nod-exec
     tmpfs:
       - /tmp:size=512m
@@ -117,7 +117,7 @@ services:
     volumes:
       - workspace-data:/workspace
       - workspace-tools:/home/node
-      - ./runtime:/opt/nod-runtime:ro
+      - ./Stackport-nod/runtime:/opt/nod-runtime:ro
       - workspace-exec:/run/nod-exec
     network_mode: service:workspace-network
     depends_on:
